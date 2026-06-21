@@ -1,0 +1,149 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String?
+  hrmsId    String   @unique
+  password  String
+  role          String   @default("USER") // USER, SUPERUSER
+  allowedSeries String?  @default("")    // Comma separated series: "500,600" or empty for none, "*" for all
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  parts         Part[]
+
+  updatedBoms BomMaster[] @relation("BomUpdatedBy")
+  updatedSfgs Sfg[]       @relation("SFGUpdatedBy")
+}
+
+model SeriesMaster {
+  name      String   @id @unique
+  createdAt DateTime @default(now())
+  boms      BomMaster[]
+  parts     Part[]
+  sfgs      Sfg[]
+}
+
+model SfgCategoryMaster {
+  name      String   @id @unique
+  createdAt DateTime @default(now())
+  sfgs      Sfg[]
+}
+
+model BomMaster {
+  id          String   @id @default(cuid())
+  modelName   String
+  version     String
+  series      String?
+  seriesMaster SeriesMaster? @relation(fields: [series], references: [name], onDelete: SetNull, onUpdate: Cascade)
+  doorProfile String?
+  topPanel    String?
+  category    String   @default("MASTER") // MASTER, COOLING, ELECTRICAL, STRUCTURAL, DOOR_PROFILE, OTHERS, FULL, TOP_PANEL
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  parts       Part[]
+
+  updatedById String?
+  updatedBy   User?   @relation("BomUpdatedBy", fields: [updatedById], references: [id])
+
+  childBoms   BomMaster[] @relation("BomHierarchy")
+  parentBoms  BomMaster[] @relation("BomHierarchy")
+
+  @@unique([modelName, version, doorProfile, series, topPanel, category], name: "master_identity")
+}
+
+model Part {
+  id              String        @id @default(cuid())
+  declaredHead    String
+  partName        String
+  partCode        String?
+  series          String?
+  seriesMaster    SeriesMaster? @relation(fields: [series], references: [name], onDelete: SetNull, onUpdate: Cascade)
+  segmentName     String?
+  recipeDimension String?
+  sfgCode         String?
+  sfg             Sfg?          @relation("PartSfg", fields: [sfgCode], references: [sfgCode], onDelete: SetNull, onUpdate: Cascade)
+  bomMasterId     String?
+  bomMaster       BomMaster?    @relation(fields: [bomMasterId], references: [id], onDelete: Cascade)
+  addedById       String?
+  addedBy         User?         @relation(fields: [addedById], references: [id])
+  rawMaterials    RawMaterial[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model RawMaterial {
+  id                  String             @id @default(cuid())
+  sl                  String?
+  qty                 Float?
+  consumption         Float?
+  total               Float?
+  recipe              Float?
+  rmConsumptionBom    Float?
+  allowancePercent    Float?
+  rmConsumptionOracle Float?
+  uom                 String?
+  sfgCode             String?
+  sfg                 Sfg?               @relation("RawMaterialSfg", fields: [sfgCode], references: [sfgCode], onDelete: SetNull, onUpdate: Cascade)
+  itemCode            String?
+  rawMaterialMaster   RawMaterialMaster? @relation("RawMaterialMasterItem", fields: [itemCode], references: [itemCode], onDelete: SetNull, onUpdate: Cascade)
+  rawMaterialName     String?
+  partId              String
+  part                Part               @relation(fields: [partId], references: [id], onDelete: Cascade)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+}
+
+model Sfg {
+  id           String        @id @default(cuid())
+  sfgCode      String        @unique
+  recipeName   String
+  series       String?
+  seriesMaster SeriesMaster? @relation(fields: [series], references: [name], onDelete: SetNull, onUpdate: Cascade)
+  category     String?
+  categoryMaster SfgCategoryMaster? @relation(fields: [category], references: [name], onDelete: SetNull, onUpdate: Cascade)
+  version      String?
+  isActive     Boolean       @default(true)
+  items        SfgItem[]
+  parts        Part[]        @relation("PartSfg")
+  rawMaterials RawMaterial[] @relation("RawMaterialSfg")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  updatedById String?
+  updatedBy   User?   @relation("SFGUpdatedBy", fields: [updatedById], references: [id])
+}
+
+model SfgItem {
+  id                String            @id @default(cuid())
+  sfgId             String
+  sfg               Sfg               @relation(fields: [sfgId], references: [id], onDelete: Cascade)
+  itemCode          String
+  rawMaterialMaster RawMaterialMaster @relation("SfgItemMaster", fields: [itemCode], references: [itemCode], onDelete: Restrict, onUpdate: Cascade)
+  rawMaterialName   String
+  uom               String
+  recipe            Float
+  allowance         Float
+}
+
+model RawMaterialMaster {
+  id           String        @id @default(cuid())
+  itemCode     String        @unique
+  name         String
+  uom          String
+  rate         Float         @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  rawMaterials RawMaterial[] @relation("RawMaterialMasterItem")
+  sfgItems     SfgItem[]     @relation("SfgItemMaster")
+}
